@@ -1,0 +1,9 @@
+# macOS
+.DS_Store
+
+# Archives
+*.zip
+
+# Temp/logs
+*.log
+*.tmp

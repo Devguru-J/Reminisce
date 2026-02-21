@@ -229,4 +229,11 @@ Recommended contributions:
 
 ## License
 
-Add a `LICENSE` file and choose your preferred license before public distribution.
+MIT. See `LICENSE`.
+
+## Deployment Docs
+
+- Privacy policy: `PRIVACY.md`
+- Release checklist: `RELEASE_CHECKLIST.md`
+- Store copy template: `STORE_LISTING_TEMPLATE.md`
+- Change history: `CHANGELOG.md`
