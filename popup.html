@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Reminisce</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div>
+          <h1>Reminisce</h1>
+          <p>Resurface what matters</p>
+        </div>
+        <button id="saveCurrent">Save current page</button>
+      </header>
+
+      <div class="searchRow">
+        <input id="searchInput" type="text" placeholder="Search by memory…" />
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button data-tab="today" class="active">Today</button>
+        <button data-tab="queue">Queue</button>
+        <button data-tab="library">Library</button>
+        <button data-tab="starred">Starred</button>
+      </nav>
+
+      <section class="sectionHead">
+        <h2 id="sectionTitle">Today to revisit</h2>
+        <span id="itemCount"></span>
+      </section>
+
+      <section id="grid" class="grid"></section>
+
+      <div id="emptyState" class="empty" hidden>
+        No memories found.
+      </div>
+
+      <div id="toast" class="toast" hidden>
+        <span>Item deleted</span>
+        <div class="toastActions">
+          <button id="undoDelete" type="button">Undo</button>
+          <button id="dismissToast" type="button" class="toastClose" aria-label="Dismiss">x</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="utils.js"></script>
+    <script src="storage.js"></script>
+    <script src="revisitScore.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
