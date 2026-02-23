@@ -1,0 +1,10 @@
+Initial release.
+
+- Save from page overlay, context menu, and popup
+- Auto tags + collection suggestion
+- Today resurfacing with revisit scoring
+- Queue / Library / Starred tabs
+- Search by memory context
+- Custom collection management (create/delete)
+- Per-item collection reassignment
+- Local-first persistence via chrome.storage.local
