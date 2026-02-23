@@ -2,7 +2,10 @@
   const state = {
     tab: "today",
     items: [],
+    collections: [],
     query: "",
+    collectionFilter: "",
+    collectionsPanelOpen: false,
     lastDeleted: null,
     undoTimer: null
   };
@@ -22,6 +25,13 @@
   const searchInputEl = document.getElementById("searchInput");
   const saveCurrentBtn = document.getElementById("saveCurrent");
   const toastEl = document.getElementById("toast");
+  const collectionFilterEl = document.getElementById("collectionFilter");
+  const toggleCollectionsEl = document.getElementById("toggleCollections");
+  const collectionsPanelEl = document.getElementById("collectionsPanel");
+  const newCollectionInputEl = document.getElementById("newCollectionInput");
+  const createCollectionBtnEl = document.getElementById("createCollectionBtn");
+  const collectionsListEl = document.getElementById("collectionsList");
+
   let lastToastActionTs = 0;
 
   function sendMessage(payload) {
@@ -65,10 +75,77 @@
     return Boolean(target.closest && target.closest(`#${id}`));
   }
 
+  async function loadCollections() {
+    const res = await sendMessage({ type: "REMINICE_GET_COLLECTIONS" });
+    state.collections = res.collections || [];
+    if (state.collectionFilter && !state.collections.includes(state.collectionFilter)) {
+      state.collectionFilter = "";
+    }
+    renderCollectionFilter();
+    renderCollectionsPanel();
+  }
+
   async function loadItems() {
     const res = await sendMessage({ type: "REMINICE_GET_ITEMS" });
     state.items = res.items || [];
     render();
+  }
+
+  async function loadAll() {
+    await Promise.all([loadCollections(), loadItems()]);
+  }
+
+  function renderCollectionFilter() {
+    if (!collectionFilterEl) {
+      return;
+    }
+    const prev = state.collectionFilter;
+    collectionFilterEl.innerHTML = '<option value="">All collections</option>';
+    for (const collection of state.collections) {
+      const opt = document.createElement("option");
+      opt.value = collection;
+      opt.textContent = collection;
+      collectionFilterEl.appendChild(opt);
+    }
+    if (prev && state.collections.includes(prev)) {
+      collectionFilterEl.value = prev;
+    } else {
+      collectionFilterEl.value = "";
+      state.collectionFilter = "";
+    }
+  }
+
+  function renderCollectionsPanel() {
+    if (!collectionsPanelEl || !collectionsListEl) {
+      return;
+    }
+    collectionsPanelEl.hidden = !state.collectionsPanelOpen;
+    collectionsListEl.innerHTML = "";
+
+    if (!state.collections.length) {
+      const empty = document.createElement("div");
+      empty.className = "collectionItem";
+      empty.textContent = "No collections yet";
+      collectionsListEl.appendChild(empty);
+      return;
+    }
+
+    for (const name of state.collections) {
+      const row = document.createElement("div");
+      row.className = "collectionItem";
+
+      const label = document.createElement("span");
+      label.textContent = name;
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "Delete";
+      del.setAttribute("data-collection-delete", name);
+
+      row.appendChild(label);
+      row.appendChild(del);
+      collectionsListEl.appendChild(row);
+    }
   }
 
   function filteredItems() {
@@ -76,6 +153,10 @@
 
     if (state.query.trim()) {
       items = items.filter((item) => ReminiceUtils.matchSearch(item, state.query));
+    }
+
+    if (state.collectionFilter) {
+      items = items.filter((item) => (item.collection || "") === state.collectionFilter);
     }
 
     if (state.tab === "today") {
@@ -113,11 +194,19 @@
       card.setAttribute("data-id", item.id);
 
       const thumb = item.image || item.favicon || "";
+      const currentCollection = item.collection || "Reading Queue";
+      const collectionOptions = buildCollectionOptions(currentCollection);
 
       card.innerHTML = `
         ${thumb ? `<img class="thumb" src="${escapeAttr(thumb)}" alt="thumbnail" />` : `<div class="thumb"></div>`}
         <div class="content">
           <div class="title" title="${escapeAttr(item.title)}">${escapeHtml(item.title || "Untitled")}</div>
+          <div class="collectionRow">
+            <label class="collectionLabel" for="collection-${escapeAttr(item.id)}">Collection</label>
+            <select id="collection-${escapeAttr(item.id)}" class="collectionSelect" data-action="change-collection">
+              ${collectionOptions}
+            </select>
+          </div>
           <div class="meta">
             <span>${escapeHtml(item.domain || "")}</span>
             <span>${Math.max(1, Number(item.readingTime) || 1)} min</span>
@@ -138,9 +227,31 @@
         event.stopPropagation();
         onDelete(item.id);
       });
+      card.querySelector('[data-action="change-collection"]')?.addEventListener("change", (event) => {
+        event.stopPropagation();
+        onChangeCollection(item.id, event.target.value);
+      });
+      card.querySelector('[data-action="change-collection"]')?.addEventListener("click", (event) => {
+        event.stopPropagation();
+      });
+      card.querySelector('[data-action="change-collection"]')?.addEventListener("mousedown", (event) => {
+        event.stopPropagation();
+      });
 
       gridEl.appendChild(card);
     }
+  }
+
+  function buildCollectionOptions(selectedCollection) {
+    const source = state.collections.includes(selectedCollection)
+      ? state.collections
+      : [...state.collections, selectedCollection];
+    return source
+      .map((name) => {
+        const selected = name === selectedCollection ? " selected" : "";
+        return `<option value="${escapeAttr(name)}"${selected}>${escapeHtml(name)}</option>`;
+      })
+      .join("");
   }
 
   async function openItem(item) {
@@ -152,6 +263,25 @@
   async function onToggleStar(id) {
     const res = await sendMessage({ type: "REMINICE_TOGGLE_STAR", id });
     state.items = res.items || [];
+    render();
+  }
+
+  async function onChangeCollection(id, collection) {
+    const target = String(collection || "").trim();
+    if (!target) {
+      return;
+    }
+    const res = await sendMessage({
+      type: "REMINICE_UPDATE_ITEM_FIELDS",
+      id,
+      patch: { collection: target }
+    });
+    state.items = res.items || state.items;
+    if (!state.collections.includes(target)) {
+      state.collections = [...state.collections, target];
+      renderCollectionFilter();
+      renderCollectionsPanel();
+    }
     render();
   }
 
@@ -205,6 +335,33 @@
     }
   }
 
+  async function createCollection() {
+    const name = String(newCollectionInputEl?.value || "").trim();
+    if (!name) {
+      return;
+    }
+    const res = await sendMessage({ type: "REMINICE_ADD_COLLECTION", name });
+    state.collections = res.collections || state.collections;
+    newCollectionInputEl.value = "";
+    renderCollectionFilter();
+    renderCollectionsPanel();
+  }
+
+  async function deleteCollection(name) {
+    const normalized = String(name || "").trim();
+    if (!normalized) {
+      return;
+    }
+    const res = await sendMessage({ type: "REMINICE_DELETE_COLLECTION", name: normalized });
+    state.collections = res.collections || state.collections;
+    if (state.collectionFilter && !state.collections.includes(state.collectionFilter)) {
+      state.collectionFilter = "";
+    }
+    renderCollectionFilter();
+    renderCollectionsPanel();
+    await loadItems();
+  }
+
   async function saveCurrentPage() {
     saveCurrentBtn.disabled = true;
     const prev = saveCurrentBtn.textContent;
@@ -240,6 +397,33 @@
     searchInputEl.addEventListener("input", (e) => {
       state.query = e.target.value || "";
       render();
+    });
+
+    collectionFilterEl?.addEventListener("change", (e) => {
+      state.collectionFilter = e.target.value || "";
+      render();
+    });
+
+    toggleCollectionsEl?.addEventListener("click", () => {
+      state.collectionsPanelOpen = !state.collectionsPanelOpen;
+      renderCollectionsPanel();
+    });
+
+    createCollectionBtnEl?.addEventListener("click", createCollection);
+    newCollectionInputEl?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        createCollection();
+      }
+    });
+
+    collectionsListEl?.addEventListener("click", (e) => {
+      const btn = getClosestFromTarget(e.target, "button[data-collection-delete]");
+      if (!btn) {
+        return;
+      }
+      const name = btn.getAttribute("data-collection-delete");
+      deleteCollection(name).catch(() => {});
     });
 
     saveCurrentBtn.addEventListener("click", saveCurrentPage);
@@ -283,7 +467,7 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
+      .replace(/\"/g, "&quot;")
       .replace(/'/g, "&#039;");
   }
 
@@ -292,7 +476,7 @@
   }
 
   wireEvents();
-  loadItems().catch(() => {
+  loadAll().catch(() => {
     emptyStateEl.hidden = false;
   });
 })();

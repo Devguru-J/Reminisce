@@ -19,6 +19,20 @@
       <div class="searchRow">
         <input id="searchInput" type="text" placeholder="Search by memory…" />
       </div>
+      <div class="collectionBar">
+        <select id="collectionFilter">
+          <option value="">All collections</option>
+        </select>
+        <button id="toggleCollections" type="button">Manage collections</button>
+      </div>
+
+      <section id="collectionsPanel" class="collectionsPanel" hidden>
+        <div class="collectionCreate">
+          <input id="newCollectionInput" type="text" placeholder="Create collection" />
+          <button id="createCollectionBtn" type="button">Add</button>
+        </div>
+        <div id="collectionsList" class="collectionsList"></div>
+      </section>
 
       <nav class="tabs" id="tabs">
         <button data-tab="today" class="active">Today</button>

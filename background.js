@@ -60,6 +60,8 @@ async function saveItemFromTab(tab, payload = {}) {
   const normalizedUrl = ReminiceUtils.normalizeUrl(tab.url || "");
   const id = ReminiceUtils.makeItemId(normalizedUrl);
   const cleanedMeta = sanitizeMeta(tab, payload.metadata || {});
+  const targetCollection = (cleanedMeta.collection || "Reading Queue").trim();
+  await ReminiceStorage.addCollection(targetCollection);
 
   const item = {
     id,
@@ -70,7 +72,7 @@ async function saveItemFromTab(tab, payload = {}) {
     favicon: cleanedMeta.favicon,
     domain: cleanedMeta.domain,
     tags: cleanedMeta.tags,
-    collection: cleanedMeta.collection,
+    collection: targetCollection,
     note: payload.note || "",
     readingTime: cleanedMeta.readingTime,
     savedAt: now,
@@ -122,6 +124,59 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
+    if (message.type === "REMINICE_GET_COLLECTIONS") {
+      const collections = await ReminiceStorage.getCollections();
+      sendResponse({ ok: true, collections });
+      return;
+    }
+
+    if (message.type === "REMINICE_ADD_COLLECTION") {
+      const collections = await ReminiceStorage.addCollection(message.name);
+      sendResponse({ ok: true, collections });
+      return;
+    }
+
+    if (message.type === "REMINICE_DELETE_COLLECTION") {
+      const deletedName = String(message.name || "").trim();
+      const collections = await ReminiceStorage.deleteCollection(deletedName);
+      const fallback = collections.includes("Reading Queue") ? "Reading Queue" : collections[0];
+
+      // If deleted collection was in use, move those items to a valid fallback.
+      const items = await ReminiceStorage.getAllItems();
+      let changed = false;
+      for (const item of items) {
+        if ((item.collection || "").toLowerCase() === deletedName.toLowerCase()) {
+          item.collection = fallback;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await ReminiceStorage.setAllItems(items);
+      }
+      sendResponse({ ok: true, collections, fallback });
+      return;
+    }
+
+    if (message.type === "REMINICE_UPDATE_ITEM_FIELDS") {
+      const id = String(message.id || "");
+      const patch = message.patch || {};
+      if (!id) {
+        sendResponse({ ok: false, error: "Missing id" });
+        return;
+      }
+      if (typeof patch.collection === "string" && patch.collection.trim()) {
+        await ReminiceStorage.addCollection(patch.collection);
+      }
+      const updated = await ReminiceStorage.updateItemFields(id, patch);
+      if (!updated) {
+        sendResponse({ ok: false, error: "Not found" });
+        return;
+      }
+      const rescored = await rebuildScoresAndPersist();
+      sendResponse({ ok: true, items: rescored, item: rescored.find((x) => x.id === id) || updated });
+      return;
+    }
+
     if (message.type === "REMINICE_SAVE_PAGE") {
       const tab = sender.tab || (await getActiveTab());
       if (!tab || !tab.url) {

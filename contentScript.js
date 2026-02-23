@@ -77,10 +77,56 @@
     document.documentElement.appendChild(host);
   }
 
-  function openSaveOverlay() {
+  function sendMessage(payload) {
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage(payload, (res) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        if (!res || !res.ok) {
+          reject(new Error((res && res.error) || "Unknown error"));
+          return;
+        }
+        resolve(res);
+      });
+    });
+  }
+
+  async function getCollections() {
+    try {
+      const res = await sendMessage({ type: "REMINICE_GET_COLLECTIONS" });
+      return Array.isArray(res.collections) ? res.collections : [];
+    } catch (err) {
+      return ["Reading Queue", "Watch later", "Dev", "Inspiration", "Articles"];
+    }
+  }
+
+  function populateCollectionOptions(select, collections, preferred) {
+    if (!select) {
+      return;
+    }
+    select.innerHTML = "";
+    for (const name of collections) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+    if (!collections.includes(preferred)) {
+      const option = document.createElement("option");
+      option.value = preferred;
+      option.textContent = preferred;
+      select.appendChild(option);
+    }
+    select.value = preferred;
+  }
+
+  async function openSaveOverlay() {
     removeNodeById(OVERLAY_HOST_ID);
 
     const metadata = getPageMetadata();
+    const collections = await getCollections();
     let selectedCollection = metadata.collection;
     let note = "";
     let starred = false;
@@ -186,13 +232,12 @@
           <div class="tag-wrap" id="tags"></div>
 
           <label for="collection">Collection</label>
-          <select id="collection">
-            <option>Reading Queue</option>
-            <option>Watch later</option>
-            <option>Dev</option>
-            <option>Inspiration</option>
-            <option>Articles</option>
-          </select>
+          <select id="collection"></select>
+
+          <div class="row" style="gap:8px;justify-content:unset;">
+            <input id="newCollection" type="text" placeholder="New collection" style="flex:1;border:1px solid #d1d5db;border-radius:8px;padding:8px;font-size:12px;" />
+            <button id="addCollection" class="cancel" type="button">Add</button>
+          </div>
 
           <div class="row">
             <span>☆ Favorite</span>
@@ -220,12 +265,42 @@
     });
 
     const collectionSelect = shadow.getElementById("collection");
-    if (collectionSelect) {
-      collectionSelect.value = metadata.collection;
-      collectionSelect.addEventListener("change", (e) => {
-        selectedCollection = e.target.value;
-      });
+    populateCollectionOptions(collectionSelect, collections, selectedCollection);
+    collectionSelect?.addEventListener("change", (e) => {
+      selectedCollection = e.target.value;
+    });
+
+    async function addCollectionFromInput() {
+      const input = shadow.getElementById("newCollection");
+      const name = String(input?.value || "").trim();
+      if (!name) {
+        return false;
+      }
+      try {
+        const res = await sendMessage({ type: "REMINICE_ADD_COLLECTION", name });
+        const next = Array.isArray(res.collections) ? res.collections : collections;
+        selectedCollection = name;
+        populateCollectionOptions(collectionSelect, next, selectedCollection);
+        input.value = "";
+        return true;
+      } catch (err) {
+        // no-op in page context; keep save flow uninterrupted
+        return false;
+      }
     }
+
+    shadow.getElementById("addCollection")?.addEventListener("click", async () => {
+      await addCollectionFromInput();
+    });
+
+    shadow.getElementById("newCollection")?.addEventListener("keydown", async (event) => {
+      if (event.key !== "Enter") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      await addCollectionFromInput();
+    });
 
     shadow.getElementById("note")?.addEventListener("input", (e) => {
       note = e.target.value;
@@ -249,6 +324,10 @@
     }
 
     function keyListener(event) {
+      const activeId = event.target && event.target.id ? event.target.id : "";
+      if (event.key === "Enter" && activeId === "newCollection") {
+        return;
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         closeOverlay();
@@ -262,7 +341,7 @@
 
     function submit() {
       const payload = {
-        note,
+        note: String(note || "").trim(),
         starred,
         metadata: {
           ...metadata,
@@ -271,13 +350,9 @@
         }
       };
 
-      chrome.runtime.sendMessage({ type: "REMINICE_SAVE_PAGE", payload }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.ok) {
-          closeOverlay();
-          return;
-        }
-        closeOverlay();
-      });
+      sendMessage({ type: "REMINICE_SAVE_PAGE", payload })
+        .then(() => closeOverlay())
+        .catch(() => closeOverlay());
     }
 
     shadow.getElementById("cancel")?.addEventListener("click", closeOverlay);
